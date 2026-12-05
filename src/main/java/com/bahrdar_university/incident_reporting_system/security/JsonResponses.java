@@ -11,7 +11,6 @@ public final class JsonResponses {
 
     private JsonResponses() {
     }
-
     public static void error(HttpServletResponse response, ObjectMapper mapper,
                              int status, String message) throws IOException {
         response.setStatus(status);

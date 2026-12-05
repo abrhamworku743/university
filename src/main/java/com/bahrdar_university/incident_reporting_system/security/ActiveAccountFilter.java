@@ -1,29 +1,25 @@
 package com.bahrdar_university.incident_reporting_system.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.bahrdar_university.incident_reporting_system.entity.User;
-import com.bahrdar_university.incident_reporting_system.repository.UserRepository;
+import com.bahrdar_university.incident_reporting_system.business.entity.User;
+import com.bahrdar_university.incident_reporting_system.business.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import lombok.AllArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.Optional;
-
+@AllArgsConstructor
 public class ActiveAccountFilter extends OncePerRequestFilter {
 
     private final UserRepository users;
     private final ObjectMapper mapper;
-
-    public ActiveAccountFilter(UserRepository users, ObjectMapper mapper) {
-        this.users  = users;
-        this.mapper = mapper;
-    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -43,7 +39,8 @@ public class ActiveAccountFilter extends OncePerRequestFilter {
             Optional<User> current = users.findById(principal.getId());
             if (current.isEmpty()
                     || !current.get().isActive()
-                    || current.get().getRole() != principal.getRole()) {
+                    || current.get().getRole() != principal.getRole()
+                    || current.get().effectiveSessionVersion() != principal.getSessionVersion()) {
                 SecurityContextHolder.clearContext();
                 HttpSession session = request.getSession(false);
                 if (session != null) {

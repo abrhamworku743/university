@@ -1,7 +1,7 @@
 package com.bahrdar_university.incident_reporting_system.security;
 
-import com.bahrdar_university.incident_reporting_system.entity.Role;
-import com.bahrdar_university.incident_reporting_system.entity.User;
+import com.bahrdar_university.incident_reporting_system.business.enums.Role;
+import com.bahrdar_university.incident_reporting_system.business.entity.User;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -15,16 +15,19 @@ public class UserPrincipal implements UserDetails {
     private final String email;
     private final String passwordHash;
     private final Role role;
+    private final long sessionVersion;
 
     public UserPrincipal(User user) {
-        this.id           = user.getId();
-        this.email        = user.getEmail();
-        this.passwordHash = user.getPasswordHash();
-        this.role         = user.getRole();
+        this.id             = user.getId();
+        this.email          = user.getEmail();
+        this.passwordHash   = user.getPasswordHash();
+        this.role           = user.getRole();
+        this.sessionVersion = user.effectiveSessionVersion();
     }
 
     public Long getId()   { return id; }
     public Role getRole() { return role; }
+    public long getSessionVersion() { return sessionVersion; }
 
     @Override public String getUsername() { return email; }
     @Override public String getPassword() { return passwordHash; }

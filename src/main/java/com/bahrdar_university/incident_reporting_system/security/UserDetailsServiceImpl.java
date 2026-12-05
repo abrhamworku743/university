@@ -1,22 +1,18 @@
 package com.bahrdar_university.incident_reporting_system.security;
-
-import com.bahrdar_university.incident_reporting_system.entity.User;
-import com.bahrdar_university.incident_reporting_system.repository.UserRepository;
+//UserDetailsServiceImpl በ Spring Security ውስጥ ተጠቃሚ login (sign in) ሲያደርግ የተጠቃሚውን መረጃ ከዳታቤዝ አምጥቶ ለ Spring Security የሚያቀርብ UserDetailsService implementation ነው።
+import com.bahrdar_university.incident_reporting_system.business.entity.User;
+import com.bahrdar_university.incident_reporting_system.business.repository.UserRepository;
+import lombok.AllArgsConstructor;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
+@AllArgsConstructor
 @Service
 public class UserDetailsServiceImpl implements UserDetailsService {
 
     private final UserRepository users;
-
-    public UserDetailsServiceImpl(UserRepository users) {
-        this.users = users;
-    }
-
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {

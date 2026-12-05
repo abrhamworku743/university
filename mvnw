@@ -17,7 +17,11 @@
 # specific language governing permissions and limitations
 # under the License.
 # ----------------------------------------------------------------------------
-
+#የምታጠፋው File	ውጤት
+ #mvnw	Linux/Mac Wrapper አይሰራም
+  #mvnw.cmd	Windows Wrapper አይሰራም
+  #pom.xml	Maven Project Configuration ይጠፋል፤ Projectህ ችግር ውስጥ ይገባል
+  #.mvn	Wrapper Configuration ይጠፋል
 # ----------------------------------------------------------------------------
 # Apache Maven Wrapper startup batch script, version 3.3.4
 #
