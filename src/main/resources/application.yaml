@@ -66,6 +66,9 @@ ucsirs:
   mail:
     enabled: ${UCSIRS_MAIL_ENABLED:false}
     from: ${UCSIRS_MAIL_FROM:no-reply@bit.bdu.edu.et}
+  sla:
+    monitor-enabled: ${UCSIRS_SLA_MONITOR_ENABLED:true}
+    monitor-interval-ms: ${UCSIRS_SLA_MONITOR_INTERVAL_MS:300000}
   bootstrap:
     admin:
       email: ${UCSIRS_ADMIN_EMAIL:admin@bahrdar.edu.et}

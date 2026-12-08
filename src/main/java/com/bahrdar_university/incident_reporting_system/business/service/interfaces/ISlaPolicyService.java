@@ -13,4 +13,5 @@ public interface ISlaPolicyService {
     void delete(UserPrincipal principal, UUID id);
     IncidentSlaStatusDto evaluateIncident(UserPrincipal principal, UUID incidentId);
     List<IncidentSlaStatusDto> findBreachedIncidents();
+    int checkAndNotifyBreaches();
 }

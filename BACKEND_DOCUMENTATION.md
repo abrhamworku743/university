@@ -114,6 +114,7 @@ stateDiagram-v2
 | `V4__add_extended_features.sql` | 12 ተጨማሪ ሰንጠረዦችን ይፈጥራል (`audit_logs`, `campus_locations`, `emergency_contacts`, `evidence_notes`, `incident_comments`, `incident_escalations`, `incident_feedback`, `incident_witnesses`, `responder_devices`, `responder_shifts`, `safety_announcements`, `sla_policies`) |
 | `V5__add_incident_exported_at.sql` | `incidents.exported_at` ዓምድ ይጨምራል |
 | `V6__rename_student_role_and_add_job.sql` | `STUDENT` ሚናን ወደ `USER` ያዘምናል፤ `users.job` (`STUDENT`, `LECTURER`, `OTHER`) ዓምድ እና check constraints ይጨምራል |
+| `V7__add_sla_notification_flags.sql` | `incidents.sla_escalation_notified_at` እና `sla_breach_notified_at` ይጨምራል (ለ `@Scheduled` SLA monitor) |
 
 ### 6.2 ER Diagram (19 Entities)
 
@@ -268,7 +269,11 @@ erDiagram
 - **4 Default SLA Policies** (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`)
 - **1 Bootstrap Admin** (`admin@bahrdar.edu.et` — ሌላ `ADMIN` ከሌለ)
 
-### 8.3 Tests ማስኬጃ
+### 8.3 Scheduled SLA Monitor እና Isolated Test DB
+- **Scheduled SLA Monitor (`SlaMonitorScheduler` + `@EnableScheduling`):** በየ `300000 ms` (5 ደቂቃ፣ `ucsirs.sla.monitor-interval-ms`) ክፍት ሪፖርቶችን ከ `SlaPolicy` ጋር አነጻጽሮ escalation ወይም resolution breach ሲደርስ ለ `ADMIN` እና ለተመደበ `OFFICER` አንድ ጊዜ ብቻ notification + `AuditLog` ይልካል።
+- **Isolated Test DB (`PostgresTestContextInitializer`):** Docker ሲኖር (CI/CD) በራሱ Testcontainers `postgres:17-alpine` ይጠቀማል፤ Docker በሌለበት አካባቢ ደግሞ ከዋናው `incident_reporting_db` ተለይቶ ወደ `incident_reporting_test_db` ይገናኛል።
+
+### 8.4 Tests ማስኬጃ
 ```powershell
 .\mvnw clean test
 ```

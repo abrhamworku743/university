@@ -6,9 +6,13 @@ import com.bahrdar_university.incident_reporting_system.business.enums.AccountSt
 import com.bahrdar_university.incident_reporting_system.business.enums.Job;
 import com.bahrdar_university.incident_reporting_system.business.enums.Role;
 import com.bahrdar_university.incident_reporting_system.business.repository.CategoryRepository;
+import com.bahrdar_university.incident_reporting_system.business.repository.IncidentRepository;
+import com.bahrdar_university.incident_reporting_system.business.repository.NotificationRepository;
 import com.bahrdar_university.incident_reporting_system.business.repository.UserRepository;
-import com.fasterxml.jackson.databind.JsonNode;
+import com.bahrdar_university.incident_reporting_system.business.service.interfaces.ISlaPolicyService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -38,8 +42,12 @@ class ExtendedFeaturesIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private UserRepository userRepository;
     @Autowired private CategoryRepository categoryRepository;
+    @Autowired private IncidentRepository incidentRepository;
+    @Autowired private NotificationRepository notificationRepository;
+    @Autowired private ISlaPolicyService slaPolicyService;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private ObjectMapper objectMapper;
+    @PersistenceContext private EntityManager em;
 
     @Test
     void extendedIncidentAndResponderWorkflowsWorkEndToEnd() throws Exception {
@@ -270,6 +278,35 @@ class ExtendedFeaturesIntegrationTest {
 
         mockMvc.perform(get("/api/incidents/" + incidentId).session(adminSession))
                 .andExpect(status().isNotFound());
+
+        // Scheduled SLA breach monitor notifies admins + assigned officer once without duplicates
+        String oldIncJson = mockMvc.perform(multipart("/api/incidents")
+                        .session(studentSession)
+                        .with(csrf())
+                        .param("categoryId", String.valueOf(cat.getId()))
+                        .param("location", "BiT Gate")
+                        .param("incidentDatetime", LocalDateTime.now().minusDays(2).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+                        .param("description", "Gate barrier damaged and left unattended."))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID slaIncidentPublicId = UUID.fromString(objectMapper.readTree(oldIncJson).get("id").asText());
+
+        em.flush();
+        em.createQuery("update Incident i set i.createdAt = :old where i.publicId = :pid")
+                .setParameter("old", LocalDateTime.now().minusDays(4))
+                .setParameter("pid", slaIncidentPublicId)
+                .executeUpdate();
+        em.clear();
+
+        long adminUnreadBefore = notificationRepository.countByUserIdAndReadFlagFalse(admin.getId());
+        int firstRunNotified = slaPolicyService.checkAndNotifyBreaches();
+        assertThat(firstRunNotified).isGreaterThanOrEqualTo(1);
+        assertThat(notificationRepository.countByUserIdAndReadFlagFalse(admin.getId()))
+                .isGreaterThan(adminUnreadBefore);
+
+        // Second run on same unchanged incident must not emit duplicate notifications
+        int secondRunNotified = slaPolicyService.checkAndNotifyBreaches();
+        assertThat(secondRunNotified).isZero();
     }
 
     private User saveUser(String name, String email, Role role, String rawPassword) {

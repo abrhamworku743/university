@@ -12,6 +12,7 @@ import com.bahrdar_university.incident_reporting_system.business.repository.Inci
 import com.bahrdar_university.incident_reporting_system.business.repository.IncidentSpecs;
 import com.bahrdar_university.incident_reporting_system.business.repository.SlaPolicyRepository;
 import com.bahrdar_university.incident_reporting_system.business.service.interfaces.IAuditLogService;
+import com.bahrdar_university.incident_reporting_system.business.service.interfaces.INotificationService;
 import com.bahrdar_university.incident_reporting_system.business.service.interfaces.ISlaPolicyService;
 import com.bahrdar_university.incident_reporting_system.security.AccessPolicy;
 import com.bahrdar_university.incident_reporting_system.security.CurrentUser;
@@ -35,6 +36,7 @@ public class SlaPolicyService implements ISlaPolicyService {
     private final IncidentRepository incidents;
     private final CurrentUser currentUser;
     private final IAuditLogService auditLog;
+    private final INotificationService notifications;
 
     @Override
     @Transactional(readOnly = true)
@@ -127,6 +129,51 @@ public class SlaPolicyService implements ISlaPolicyService {
                         .map(p -> toStatus(i, p, now)))
                 .flatMap(Optional::stream)
                 .toList();
+    }
+
+    @Override
+    @Transactional
+    public int checkAndNotifyBreaches() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Incident> openIncidents = incidents.findAll(
+                IncidentSpecs.hasStatusIn(IncidentStatus.OPEN),
+                Sort.by(Sort.Direction.ASC, "createdAt"));
+
+        int notifiedCount = 0;
+        for (Incident incident : openIncidents) {
+            Optional<SlaPolicy> policyOpt = resolvePolicy(incident);
+            if (policyOpt.isEmpty()) {
+                continue;
+            }
+            SlaPolicy policy = policyOpt.get();
+            if (policy.isResolutionBreached(incident, now) && incident.getSlaBreachNotifiedAt() == null) {
+                incident.setSlaBreachNotifiedAt(now);
+                incidents.save(incident);
+                String msg = "SLA resolution breached for " + incident.getReference()
+                        + " (" + policy.getName() + ").";
+                notifySlaStakeholders(incident, msg);
+                auditLog.record(null, "SLA_BREACHED", "INCIDENT",
+                        incident.getPublicId().toString(), msg);
+                notifiedCount++;
+            } else if (policy.isEscalationDue(incident, now) && incident.getSlaEscalationNotifiedAt() == null) {
+                incident.setSlaEscalationNotifiedAt(now);
+                incidents.save(incident);
+                String msg = "SLA escalation threshold reached for " + incident.getReference()
+                        + " (" + policy.getName() + ").";
+                notifySlaStakeholders(incident, msg);
+                auditLog.record(null, "SLA_ESCALATION_DUE", "INCIDENT",
+                        incident.getPublicId().toString(), msg);
+                notifiedCount++;
+            }
+        }
+        return notifiedCount;
+    }
+
+    private void notifySlaStakeholders(Incident incident, String message) {
+        notifications.notifyAdmins(incident, null, message);
+        if (incident.getAssignedOfficer() != null) {
+            notifications.notifyUser(incident.getAssignedOfficer(), incident, message);
+        }
     }
 
     private Optional<SlaPolicy> resolvePolicy(Incident incident) {

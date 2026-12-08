@@ -1,0 +1,2 @@
+org.springframework.context.ApplicationContextInitializer=\
+com.bahrdar_university.incident_reporting_system.support.PostgresTestContextInitializer
