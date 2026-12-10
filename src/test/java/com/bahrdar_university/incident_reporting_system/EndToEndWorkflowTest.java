@@ -6,15 +6,18 @@ import com.bahrdar_university.incident_reporting_system.business.enums.AccountSt
 import com.bahrdar_university.incident_reporting_system.business.enums.Role;
 import com.bahrdar_university.incident_reporting_system.business.repository.CategoryRepository;
 import com.bahrdar_university.incident_reporting_system.business.repository.UserRepository;
+import com.bahrdar_university.incident_reporting_system.business.service.interfaces.IEmailNotificationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,12 +45,13 @@ class EndToEndWorkflowTest {
     @Autowired private CategoryRepository categoryRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private ObjectMapper objectMapper;
+    @MockitoBean private IEmailNotificationService emailNotificationService;
 
     @Test
     void fullBitIncidentLifecycleEndToEnd() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String adminEmail = "e2e.admin." + suffix + "@bdu.edu.et";
-        String studentEmail = "e2e.student." + suffix + "@bdu.edu.et";
+        String studentEmail = "e2e.student." + suffix + "@gmail.com";
         String officerEmail = "e2e.officer." + suffix + "@bahrdar.edu.et";
 
         User admin = new User();
@@ -80,16 +84,53 @@ class EndToEndWorkflowTest {
         // 2. Admin logs in using real form login
         MockHttpSession adminSession = login(adminEmail, "AdminPass1", "ADMIN");
 
-        // 3. Non-BiT domain is rejected when Admin creates user
-        mockMvc.perform(post("/api/admin/users")
+        // 3. Normal Gmail account can be created by Admin too
+        String gmailUserEmail = "normal.user." + suffix + "@gmail.com";
+        MvcResult gmailUserRes = mockMvc.perform(post("/api/admin/users")
                         .session(adminSession)
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"fullName":"Non BiT","email":"user@gmail.com","password":"Password1","role":"USER"}
-                                """))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("@bdu.edu.et")));
+                        .content(String.format("""
+                                {"fullName":"Normal Gmail User","email":"%s","password":"Password1","role":"USER"}
+                                """, gmailUserEmail)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.email").value(gmailUserEmail))
+                .andReturn();
+        String gmailUserId = objectMapper.readTree(gmailUserRes.getResponse().getContentAsString()).get("id").asText();
+
+        // 3b. Admin sends password reset email and user resets password with code
+        org.mockito.Mockito.when(emailNotificationService.sendPasswordResetEmail(
+                        org.mockito.ArgumentMatchers.eq(gmailUserEmail),
+                        org.mockito.ArgumentMatchers.eq("Normal Gmail User"),
+                        org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.anyInt(),
+                        org.mockito.ArgumentMatchers.eq(true)))
+                .thenReturn(true);
+
+        mockMvc.perform(post("/api/admin/users/" + gmailUserId + "/password-reset-email")
+                        .session(adminSession)
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(gmailUserEmail))
+                .andExpect(jsonPath("$.emailSent").value(true));
+
+        ArgumentCaptor<String> codeCaptor = ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(emailNotificationService).sendPasswordResetEmail(
+                org.mockito.ArgumentMatchers.eq(gmailUserEmail),
+                org.mockito.ArgumentMatchers.eq("Normal Gmail User"),
+                codeCaptor.capture(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.eq(true));
+
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("""
+                                {"email":"%s","code":"%s","newPassword":"ResetPass1","confirmPassword":"ResetPass1"}
+                                """, gmailUserEmail, codeCaptor.getValue())))
+                .andExpect(status().isOk());
+
+        login(gmailUserEmail, "ResetPass1", "USER");
 
         // 4. Admin creates BiT Officer
         MvcResult officerRes = mockMvc.perform(post("/api/admin/users")

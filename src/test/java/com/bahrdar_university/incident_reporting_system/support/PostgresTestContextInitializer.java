@@ -6,37 +6,28 @@ import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 
 /**
  * Provides an isolated PostgreSQL database for all @SpringBootTest runs:
- * uses Testcontainers PostgreSQL whenever Docker is available (e.g., CI/CD),
- * and falls back to an isolated local database (incident_reporting_test_db) when Docker is absent.
+ * uses Testcontainers PostgreSQL whenever Testcontainers and Docker are available,
+ * and falls back to an isolated local database (incident_reporting_test_db) otherwise.
  */
 public class PostgresTestContextInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
     private static final Logger log = LoggerFactory.getLogger(PostgresTestContextInitializer.class);
     private static final String TEST_DB_NAME = "incident_reporting_test_db";
-    private static volatile PostgreSQLContainer<?> container;
+    private static volatile Object container;
     private static volatile boolean localTestDbPrepared = false;
 
     @Override
     public void initialize(ConfigurableApplicationContext ctx) {
         Environment env = ctx.getEnvironment();
-        if (isDockerAvailable()) {
-            PostgreSQLContainer<?> pg = getOrStartContainer();
-            TestPropertyValues.of(
-                    "spring.datasource.url=" + pg.getJdbcUrl(),
-                    "spring.datasource.username=" + pg.getUsername(),
-                    "spring.datasource.password=" + pg.getPassword()
-            ).applyTo(ctx.getEnvironment());
+        if (tryConfigureTestcontainers(ctx)) {
             return;
         }
 
@@ -54,25 +45,36 @@ public class PostgresTestContextInitializer implements ApplicationContextInitial
         ).applyTo(ctx.getEnvironment());
     }
 
-    private static boolean isDockerAvailable() {
+    private static synchronized boolean tryConfigureTestcontainers(ConfigurableApplicationContext ctx) {
         try {
-            return DockerClientFactory.instance().isDockerAvailable();
+            Class<?> dockerFactoryClass = Class.forName("org.testcontainers.DockerClientFactory");
+            Object instance = dockerFactoryClass.getMethod("instance").invoke(null);
+            boolean available = (boolean) dockerFactoryClass.getMethod("isDockerAvailable").invoke(instance);
+            if (!available) {
+                return false;
+            }
+            Class<?> pgClass = Class.forName("org.testcontainers.containers.PostgreSQLContainer");
+            if (container == null) {
+                Object pg = pgClass.getConstructor(String.class).newInstance("postgres:17-alpine");
+                pgClass.getMethod("withDatabaseName", String.class).invoke(pg, TEST_DB_NAME);
+                pgClass.getMethod("withUsername", String.class).invoke(pg, "test");
+                pgClass.getMethod("withPassword", String.class).invoke(pg, "test");
+                pgClass.getMethod("start").invoke(pg);
+                container = pg;
+                log.info("Started Testcontainers PostgreSQL at {}", pgClass.getMethod("getJdbcUrl").invoke(pg));
+            }
+            String jdbcUrl = (String) pgClass.getMethod("getJdbcUrl").invoke(container);
+            String username = (String) pgClass.getMethod("getUsername").invoke(container);
+            String password = (String) pgClass.getMethod("getPassword").invoke(container);
+            TestPropertyValues.of(
+                    "spring.datasource.url=" + jdbcUrl,
+                    "spring.datasource.username=" + username,
+                    "spring.datasource.password=" + password
+            ).applyTo(ctx.getEnvironment());
+            return true;
         } catch (Throwable ex) {
             return false;
         }
-    }
-
-    private static synchronized PostgreSQLContainer<?> getOrStartContainer() {
-        if (container == null) {
-            PostgreSQLContainer<?> pg = new PostgreSQLContainer<>("postgres:17-alpine")
-                    .withDatabaseName(TEST_DB_NAME)
-                    .withUsername("test")
-                    .withPassword("test");
-            pg.start();
-            container = pg;
-            log.info("Started Testcontainers PostgreSQL at {}", pg.getJdbcUrl());
-        }
-        return container;
     }
 
     private static synchronized void ensureLocalTestDatabase(String adminUrl, String user, String pass) {
@@ -80,14 +82,18 @@ public class PostgresTestContextInitializer implements ApplicationContextInitial
             return;
         }
         try (Connection conn = DriverManager.getConnection(adminUrl, user, pass);
-             PreparedStatement ps = conn.prepareStatement("SELECT 1 FROM pg_database WHERE datname = ?")) {
-            ps.setString(1, TEST_DB_NAME);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    try (Statement st = conn.createStatement()) {
-                        st.execute("CREATE DATABASE " + TEST_DB_NAME);
-                        log.info("Created isolated local test database {}", TEST_DB_NAME);
-                    }
+             ResultSet rs = conn.getMetaData().getCatalogs()) {
+            boolean exists = false;
+            while (rs.next()) {
+                if (TEST_DB_NAME.equalsIgnoreCase(rs.getString("TABLE_CAT"))) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                try (Statement st = conn.createStatement()) {
+                    st.execute("CREATE DATABASE " + TEST_DB_NAME);
+                    log.info("Created isolated local test database {}", TEST_DB_NAME);
                 }
             }
             localTestDbPrepared = true;

@@ -115,6 +115,23 @@ class SecurityAndExceptionHandlingTest {
                 .andExpect(jsonPath("$.role").value("USER"))
                 .andExpect(jsonPath("$.job").value("LECTURER"));
 
+        // Unauthenticated forgot-password & reset-password endpoints are publicly accessible -> 200
+        when(userService.requestPasswordReset(any())).thenReturn(
+                new com.bahrdar_university.incident_reporting_system.business.dto.UserDtos.PasswordResetResponse("Sent"));
+        mockMvc.perform(post("/api/auth/forgot-password")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"student@gmail.com\"}"))
+                .andExpect(status().isOk());
+
+        when(userService.confirmPasswordReset(any())).thenReturn(
+                new com.bahrdar_university.incident_reporting_system.business.dto.UserDtos.PasswordResetResponse("Reset"));
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"student@gmail.com\",\"code\":\"123456\",\"newPassword\":\"NewPass1\",\"confirmPassword\":\"NewPass1\"}"))
+                .andExpect(status().isOk());
+
         // Officer and USER cannot create staff/officers via /api/admin/users -> 403
         User officer = buildUser(3L, Role.OFFICER, AccountStatus.ACTIVE, 0L);
         when(userRepository.findById(3L)).thenReturn(Optional.of(officer));

@@ -148,6 +148,9 @@ public class SlaPolicyService implements ISlaPolicyService {
             SlaPolicy policy = policyOpt.get();
             if (policy.isResolutionBreached(incident, now) && incident.getSlaBreachNotifiedAt() == null) {
                 incident.setSlaBreachNotifiedAt(now);
+                if (incident.getSlaEscalationNotifiedAt() == null) {
+                    incident.setSlaEscalationNotifiedAt(now);
+                }
                 incidents.save(incident);
                 String msg = "SLA resolution breached for " + incident.getReference()
                         + " (" + policy.getName() + ").";
@@ -155,7 +158,9 @@ public class SlaPolicyService implements ISlaPolicyService {
                 auditLog.record(null, "SLA_BREACHED", "INCIDENT",
                         incident.getPublicId().toString(), msg);
                 notifiedCount++;
-            } else if (policy.isEscalationDue(incident, now) && incident.getSlaEscalationNotifiedAt() == null) {
+            } else if (policy.isEscalationDue(incident, now)
+                    && incident.getSlaEscalationNotifiedAt() == null
+                    && incident.getSlaBreachNotifiedAt() == null) {
                 incident.setSlaEscalationNotifiedAt(now);
                 incidents.save(incident);
                 String msg = "SLA escalation threshold reached for " + incident.getReference()

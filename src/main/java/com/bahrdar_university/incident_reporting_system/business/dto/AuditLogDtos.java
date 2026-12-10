@@ -4,7 +4,6 @@ import com.bahrdar_university.incident_reporting_system.business.entity.AuditLog
 
 import java.time.LocalDateTime;
 import java.util.UUID;
-
 public final class AuditLogDtos {
 
     private AuditLogDtos() {

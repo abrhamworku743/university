@@ -47,6 +47,9 @@ springdoc:
           starttls:
             enable: ${MAIL_STARTTLS:true}
             required: ${MAIL_STARTTLS_REQUIRED:false}
+          connectiontimeout: ${MAIL_CONNECTION_TIMEOUT_MS:5000}
+          timeout: ${MAIL_TIMEOUT_MS:5000}
+          writetimeout: ${MAIL_WRITE_TIMEOUT_MS:5000}
 #አፕሊኬሽኑ ሲነሳ ከየትኛው ዳታቤዝ ጋር እንደሚገናኝ፣ እንዴት እንደሚሰራ እና በየትኛው port ላይ እንደሚጠብቅ ለ Spring Boot መመሪያ ይሰጣል።
 server:
   port: ${SERVER_PORT:8081}
@@ -59,13 +62,14 @@ ucsirs:
   cors:
     allowed-origins: ${UCSIRS_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
   auth:
-    allowed-email-domains: ${UCSIRS_ALLOWED_EMAIL_DOMAINS:bdu.edu.et,bahrdar.edu.et}
+    allowed-email-domains: ${UCSIRS_ALLOWED_EMAIL_DOMAINS:}
+    password-reset-expiration-minutes: ${UCSIRS_PASSWORD_RESET_EXPIRATION_MINUTES:15}
   security:
     login-max-attempts: ${UCSIRS_LOGIN_MAX_ATTEMPTS:5}
     login-window-minutes: ${UCSIRS_LOGIN_WINDOW_MINUTES:15}
   mail:
     enabled: ${UCSIRS_MAIL_ENABLED:false}
-    from: ${UCSIRS_MAIL_FROM:no-reply@bit.bdu.edu.et}
+    from: ${UCSIRS_MAIL_FROM:${MAIL_USERNAME:no-reply@bit.bdu.edu.et}}
   sla:
     monitor-enabled: ${UCSIRS_SLA_MONITOR_ENABLED:true}
     monitor-interval-ms: ${UCSIRS_SLA_MONITOR_INTERVAL_MS:300000}

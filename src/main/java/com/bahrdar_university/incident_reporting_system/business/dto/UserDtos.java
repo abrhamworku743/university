@@ -84,4 +84,21 @@ public final class UserDtos {
             @NotBlank(message = "New password is required") @Pattern(regexp = PASSWORD_RULE, message = PASSWORD_MESSAGE) String newPassword,
             @NotBlank(message = "Please confirm the new password") String confirmPassword) {
     }
+
+    public record ForgotPasswordRequest(
+            @NotBlank(message = "Email is required") @Email(message = "Enter a valid email address") @Size(max = 150) String email) {
+    }
+
+    public record ResetPasswordWithCodeRequest(
+            @NotBlank(message = "Email is required") @Email(message = "Enter a valid email address") @Size(max = 150) String email,
+            @NotBlank(message = "Reset code is required") @Size(min = 4, max = 64, message = "Enter a valid reset code") String code,
+            @NotBlank(message = "New password is required") @Pattern(regexp = PASSWORD_RULE, message = PASSWORD_MESSAGE) String newPassword,
+            @NotBlank(message = "Please confirm the new password") String confirmPassword) {
+    }
+
+    public record PasswordResetResponse(String message) {
+    }
+
+    public record AdminSendPasswordResetResponse(UUID userId, String email, boolean emailSent, String message) {
+    }
 }

@@ -1,1 +1,0 @@
-ALTER TABLE incidents ADD COLUMN IF NOT EXISTS exported_at TIMESTAMP;

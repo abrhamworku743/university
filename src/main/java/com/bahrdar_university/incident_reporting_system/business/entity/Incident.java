@@ -74,6 +74,12 @@ public class Incident {
     @Column(name = "exported_at")
     private LocalDateTime exportedAt;
 
+    @Column(name = "sla_breach_notified_at")
+    private LocalDateTime slaBreachNotifiedAt;
+
+    @Column(name = "sla_escalation_notified_at")
+    private LocalDateTime slaEscalationNotifiedAt;
+
     @Version
     @Column(nullable = false)
     private long version;

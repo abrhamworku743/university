@@ -1,27 +1,35 @@
 package com.bahrdar_university.incident_reporting_system.business.service.impl;
 
 import com.bahrdar_university.incident_reporting_system.business.dto.UserDtos.*;
+import com.bahrdar_university.incident_reporting_system.business.entity.PasswordResetToken;
 import com.bahrdar_university.incident_reporting_system.business.entity.User;
 import com.bahrdar_university.incident_reporting_system.business.enums.AccountStatus;
 import com.bahrdar_university.incident_reporting_system.business.enums.Job;
 import com.bahrdar_university.incident_reporting_system.business.enums.Role;
 import com.bahrdar_university.incident_reporting_system.business.exception.ApiException;
 import com.bahrdar_university.incident_reporting_system.business.repository.IncidentRepository;
+import com.bahrdar_university.incident_reporting_system.business.repository.PasswordResetTokenRepository;
 import com.bahrdar_university.incident_reporting_system.business.repository.UserRepository;
+import com.bahrdar_university.incident_reporting_system.business.service.interfaces.IAuditLogService;
+import com.bahrdar_university.incident_reporting_system.business.service.interfaces.IEmailNotificationService;
+import com.bahrdar_university.incident_reporting_system.business.service.interfaces.INotificationService;
 import com.bahrdar_university.incident_reporting_system.security.CurrentUser;
 import com.bahrdar_university.incident_reporting_system.security.UserPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,12 +42,21 @@ class UserServiceTest {
     private IncidentRepository incidents;
     @Mock
     private PasswordEncoder encoder;
+    @Mock
+    private IAuditLogService auditLog;
+    @Mock
+    private PasswordResetTokenRepository passwordResetTokens;
+    @Mock
+    private IEmailNotificationService emailService;
+    @Mock
+    private INotificationService notificationService;
 
     private UserService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserService(users, incidents, encoder, new CurrentUser(users));
+        service = new UserService(users, incidents, encoder, new CurrentUser(users),
+                "", auditLog, passwordResetTokens, emailService, notificationService, 15);
     }
 
     private static User user(Long id, Role role, AccountStatus status, long sessionVersion) {
@@ -88,22 +105,90 @@ class UserServiceTest {
     }
 
     @Test
-    void registerRejectsMismatchNonBitDomainAndDuplicateEmail() {
+    void registerAcceptsNormalGmailAndRejectsMismatchAndDuplicateEmail() {
         assertThatThrownBy(() -> service.register(new RegisterRequest(
-                "Abebe", "abebe@bdu.edu.et", "Pass@123", "Other@123", Job.STUDENT, null)))
+                "Abebe", "abebe@gmail.com", "Pass@123", "Other@123", Job.STUDENT, null)))
                 .isInstanceOf(ApiException.class)
                 .hasMessage("Passwords do not match.");
 
-        assertThatThrownBy(() -> service.adminCreate(new CreateUserRequest(
+        when(users.existsByEmailIgnoreCase("normal.user@gmail.com")).thenReturn(false);
+        when(encoder.encode("Pass@123")).thenReturn("hash");
+        when(users.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(22L);
+            return u;
+        });
+        UserDto gmailUser = service.register(new RegisterRequest(
+                "Normal User", "normal.user@gmail.com", "Pass@123", "Pass@123", Job.STUDENT, null));
+        assertThat(gmailUser.email()).isEqualTo("normal.user@gmail.com");
+
+        // Optional domain restriction still enforces configured domains when explicitly set
+        UserService restricted = new UserService(users, incidents, encoder, new CurrentUser(users), "bdu.edu.et,bahrdar.edu.et");
+        assertThatThrownBy(() -> restricted.adminCreate(new CreateUserRequest(
                 "Outsider", "outsider@gmail.com", "Pass@123", Role.USER, null)))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("@bdu.edu.et");
 
-        when(users.existsByEmailIgnoreCase("dup@bdu.edu.et")).thenReturn(true);
+        when(users.existsByEmailIgnoreCase("dup@gmail.com")).thenReturn(true);
         assertThatThrownBy(() -> service.register(new RegisterRequest(
-                "Abebe", "dup@bdu.edu.et", "Pass@123", "Pass@123", Job.OTHER, null)))
+                "Abebe", "dup@gmail.com", "Pass@123", "Pass@123", Job.OTHER, null)))
                 .isInstanceOf(ApiException.class)
                 .hasMessage("An account with this email already exists.");
+    }
+
+    @Test
+    void forgotAndResetPasswordFlowSendsEmailAndUpdatesPassword() {
+        User u = user(12L, Role.USER, AccountStatus.ACTIVE, 0L);
+        u.setEmail("abebe@gmail.com");
+        when(users.findByEmailIgnoreCase("abebe@gmail.com")).thenReturn(Optional.of(u));
+        when(passwordResetTokens.saveAndFlush(any(PasswordResetToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PasswordResetResponse reqResp = service.requestPasswordReset(new ForgotPasswordRequest("ABEBE@GMAIL.COM"));
+        assertThat(reqResp.message()).contains("password reset code");
+
+        ArgumentCaptor<String> codeCaptor = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendPasswordResetEmail(eq("abebe@gmail.com"), eq("Test User"), codeCaptor.capture(), eq(15), eq(false));
+        String code = codeCaptor.getValue();
+        assertThat(code).matches("\\d{6}");
+
+        ArgumentCaptor<PasswordResetToken> tokenCaptor = ArgumentCaptor.forClass(PasswordResetToken.class);
+        verify(passwordResetTokens).saveAndFlush(tokenCaptor.capture());
+        PasswordResetToken savedToken = tokenCaptor.getValue();
+
+        when(passwordResetTokens.findTopByUserIdAndUsedAtIsNullOrderByCreatedAtDescIdDesc(12L))
+                .thenReturn(Optional.of(savedToken));
+
+        // Wrong code increments attempts and rejects
+        assertThatThrownBy(() -> service.confirmPasswordReset(
+                new ResetPasswordWithCodeRequest("abebe@gmail.com", "000000".equals(code) ? "111111" : "000000", "NewPass@1", "NewPass@1")))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("Invalid or expired");
+        assertThat(savedToken.getAttempts()).isEqualTo(1);
+
+        // Correct code updates password and bumps session version
+        when(encoder.encode("NewPass@1")).thenReturn("newEncoded");
+        PasswordResetResponse resetResp = service.confirmPasswordReset(
+                new ResetPasswordWithCodeRequest("abebe@gmail.com", code, "NewPass@1", "NewPass@1"));
+        assertThat(resetResp.message()).contains("reset successfully");
+        assertThat(u.getPasswordHash()).isEqualTo("newEncoded");
+        assertThat(u.effectiveSessionVersion()).isEqualTo(1L);
+        assertThat(savedToken.getUsedAt()).isNotNull();
+    }
+
+    @Test
+    void adminCanSendPasswordResetEmailToUser() {
+        User admin = user(1L, Role.ADMIN, AccountStatus.ACTIVE, 0L);
+        User target = user(8L, Role.USER, AccountStatus.ACTIVE, 0L);
+        target.setEmail("student@gmail.com");
+        when(users.findById(1L)).thenReturn(Optional.of(admin));
+        when(users.findByPublicId(target.getPublicId())).thenReturn(Optional.of(target));
+        when(passwordResetTokens.saveAndFlush(any(PasswordResetToken.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(emailService.sendPasswordResetEmail(eq("student@gmail.com"), eq("Test User"), any(), eq(15), eq(true)))
+                .thenReturn(true);
+
+        AdminSendPasswordResetResponse res = service.adminSendPasswordResetEmail(new UserPrincipal(admin), target.getPublicId());
+        assertThat(res.emailSent()).isTrue();
+        assertThat(res.email()).isEqualTo("student@gmail.com");
     }
 
     @Test

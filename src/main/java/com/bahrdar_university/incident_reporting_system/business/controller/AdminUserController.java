@@ -65,6 +65,12 @@ public class AdminUserController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/users/{id}/password-reset-email")
+    public AdminSendPasswordResetResponse sendPasswordResetEmail(@AuthenticationPrincipal UserPrincipal principal,
+                                                                 @PathVariable UUID id) {
+        return userService.adminSendPasswordResetEmail(principal, id);
+    }
+
     @GetMapping("/officers")
     public List<OfficerDto> officers() {
         return userService.activeOfficers();

@@ -11,6 +11,7 @@ import com.bahrdar_university.incident_reporting_system.business.entity.Notifica
 import com.bahrdar_university.incident_reporting_system.business.exception.ApiException;
 import com.bahrdar_university.incident_reporting_system.business.repository.NotificationRepository;
 import com.bahrdar_university.incident_reporting_system.business.repository.UserRepository;
+import com.bahrdar_university.incident_reporting_system.business.service.interfaces.IEmailNotificationService;
 import com.bahrdar_university.incident_reporting_system.business.service.interfaces.INotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
@@ -26,7 +27,7 @@ public class NotificationService implements INotificationService {
 
     private final NotificationRepository notifications;
     private final UserRepository users;
-    private final EmailNotificationService emailService;
+    private final IEmailNotificationService emailService;
 
     public NotificationService(NotificationRepository notifications, UserRepository users) {
         this(notifications, users, null);
@@ -34,7 +35,7 @@ public class NotificationService implements INotificationService {
 
     @Autowired
     public NotificationService(NotificationRepository notifications, UserRepository users,
-                               EmailNotificationService emailService) {
+                               IEmailNotificationService emailService) {
         this.notifications = notifications;
         this.users = users;
         this.emailService = emailService;

@@ -2,6 +2,7 @@ package com.bahrdar_university.incident_reporting_system.business.service.impl;
 
 import com.bahrdar_university.incident_reporting_system.business.dto.PageResponse;
 import com.bahrdar_university.incident_reporting_system.business.dto.UserDtos.*;
+import com.bahrdar_university.incident_reporting_system.business.entity.PasswordResetToken;
 import com.bahrdar_university.incident_reporting_system.business.enums.AccountStatus;
 import com.bahrdar_university.incident_reporting_system.business.enums.IncidentStatus;
 import com.bahrdar_university.incident_reporting_system.business.enums.Job;
@@ -9,11 +10,14 @@ import com.bahrdar_university.incident_reporting_system.business.enums.Role;
 import com.bahrdar_university.incident_reporting_system.business.entity.User;
 import com.bahrdar_university.incident_reporting_system.business.exception.ApiException;
 import com.bahrdar_university.incident_reporting_system.business.repository.IncidentRepository;
+import com.bahrdar_university.incident_reporting_system.business.repository.PasswordResetTokenRepository;
 import com.bahrdar_university.incident_reporting_system.business.repository.UserRepository;
 import com.bahrdar_university.incident_reporting_system.business.repository.UserSpecs;
 import com.bahrdar_university.incident_reporting_system.security.CurrentUser;
 import com.bahrdar_university.incident_reporting_system.security.UserPrincipal;
 import com.bahrdar_university.incident_reporting_system.business.service.interfaces.IAuditLogService;
+import com.bahrdar_university.incident_reporting_system.business.service.interfaces.IEmailNotificationService;
+import com.bahrdar_university.incident_reporting_system.business.service.interfaces.INotificationService;
 import com.bahrdar_university.incident_reporting_system.business.service.interfaces.IUserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,9 +26,17 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -34,7 +46,10 @@ import java.util.UUID;
 public class UserService implements IUserService {
 
     private static final Set<IncidentStatus> ACTIVE_WORK = EnumSet.of(IncidentStatus.ASSIGNED, IncidentStatus.IN_PROGRESS);
-    private static final String DEFAULT_DOMAINS = "bdu.edu.et,bahrdar.edu.et";
+    private static final String DEFAULT_DOMAINS = "";
+    private static final int MAX_RESET_ATTEMPTS = 5;
+    private static final int DEFAULT_RESET_EXPIRY_MINUTES = 15;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final UserRepository users;
     private final IncidentRepository incidents;
@@ -42,26 +57,38 @@ public class UserService implements IUserService {
     private final CurrentUser currentUser;
     private final List<String> allowedEmailDomains;
     private final IAuditLogService auditLog;
+    private final PasswordResetTokenRepository passwordResetTokens;
+    private final IEmailNotificationService emailService;
+    private final INotificationService notificationService;
+    private final int passwordResetExpirationMinutes;
 
     public UserService(UserRepository users, IncidentRepository incidents, PasswordEncoder encoder, CurrentUser currentUser) {
-        this(users, incidents, encoder, currentUser, DEFAULT_DOMAINS, null);
+        this(users, incidents, encoder, currentUser, DEFAULT_DOMAINS, null, null, null, null, DEFAULT_RESET_EXPIRY_MINUTES);
     }
 
     public UserService(UserRepository users, IncidentRepository incidents, PasswordEncoder encoder,
                        CurrentUser currentUser, String allowedDomains) {
-        this(users, incidents, encoder, currentUser, allowedDomains, null);
+        this(users, incidents, encoder, currentUser, allowedDomains, null, null, null, null, DEFAULT_RESET_EXPIRY_MINUTES);
     }
 
     @Autowired
     public UserService(UserRepository users, IncidentRepository incidents, PasswordEncoder encoder,
                        CurrentUser currentUser,
                        @Value("${ucsirs.auth.allowed-email-domains:" + DEFAULT_DOMAINS + "}") String allowedDomains,
-                       IAuditLogService auditLog) {
+                       IAuditLogService auditLog,
+                       PasswordResetTokenRepository passwordResetTokens,
+                       IEmailNotificationService emailService,
+                       INotificationService notificationService,
+                       @Value("${ucsirs.auth.password-reset-expiration-minutes:15}") int passwordResetExpirationMinutes) {
         this.users = users;
         this.incidents = incidents;
         this.encoder = encoder;
         this.currentUser = currentUser;
         this.auditLog = auditLog;
+        this.passwordResetTokens = passwordResetTokens;
+        this.emailService = emailService;
+        this.notificationService = notificationService;
+        this.passwordResetExpirationMinutes = Math.max(1, passwordResetExpirationMinutes);
         this.allowedEmailDomains = Arrays.stream(allowedDomains.split(","))
                 .map(s -> s.trim().toLowerCase(Locale.ROOT).replaceFirst("^@", ""))
                 .filter(s -> !s.isEmpty())
@@ -200,6 +227,94 @@ public class UserService implements IUserService {
         users.save(u);
     }
 
+    // ---------- password reset via email ----------
+
+    @Override
+    @Transactional
+    public PasswordResetResponse requestPasswordReset(ForgotPasswordRequest r) {
+        String normalized = r.email().trim().toLowerCase(Locale.ROOT);
+        users.findByEmailIgnoreCase(normalized).filter(User::isActive).ifPresent(user -> {
+            String code = issueResetToken(user, false);
+            recordAudit(user, "PASSWORD_RESET_REQUESTED", user, "Password reset requested for " + user.getEmail());
+            if (notificationService != null) {
+                notificationService.notifyAdmins(null, user.getId(),
+                        "Password reset requested for " + user.getEmail() + ".");
+            }
+            dispatchPasswordResetEmailAfterCommit(user, code, false);
+        });
+        return new PasswordResetResponse(
+                "If an active account exists for this email, a password reset code has been sent.");
+    }
+
+    @Override
+    @Transactional(noRollbackFor = ApiException.class)
+    public PasswordResetResponse confirmPasswordReset(ResetPasswordWithCodeRequest r) {
+        if (!r.newPassword().equals(r.confirmPassword())) {
+            throw ApiException.badRequest("New passwords do not match.");
+        }
+        String normalized = r.email().trim().toLowerCase(Locale.ROOT);
+        User user = users.findByEmailIgnoreCase(normalized)
+                .filter(User::isActive)
+                .orElseThrow(() -> ApiException.badRequest("Invalid or expired password reset code."));
+
+        if (passwordResetTokens == null) {
+            throw ApiException.badRequest("Password reset is not available.");
+        }
+
+        PasswordResetToken token = passwordResetTokens
+                .findTopByUserIdAndUsedAtIsNullOrderByCreatedAtDescIdDesc(user.getId())
+                .orElseThrow(() -> ApiException.badRequest("Invalid or expired password reset code."));
+
+        LocalDateTime now = LocalDateTime.now();
+        if (token.isUsed() || token.isExpired(now) || token.getAttempts() >= MAX_RESET_ATTEMPTS) {
+            token.setUsedAt(now);
+            passwordResetTokens.save(token);
+            throw ApiException.badRequest("Invalid or expired password reset code.");
+        }
+
+        String suppliedHash = sha256Hex(r.code().trim());
+        boolean matches = MessageDigest.isEqual(
+                suppliedHash.getBytes(StandardCharsets.UTF_8),
+                token.getTokenHash().getBytes(StandardCharsets.UTF_8));
+        if (!matches) {
+            int nextAttempts = token.getAttempts() + 1;
+            token.setAttempts(nextAttempts);
+            if (nextAttempts >= MAX_RESET_ATTEMPTS) {
+                token.setUsedAt(now);
+            }
+            passwordResetTokens.save(token);
+            throw ApiException.badRequest("Invalid or expired password reset code.");
+        }
+
+        user.setPasswordHash(encoder.encode(r.newPassword()));
+        user.bumpSessionVersion();
+        users.save(user);
+        token.setUsedAt(now);
+        passwordResetTokens.save(token);
+        passwordResetTokens.invalidateActiveTokens(user.getId(), now);
+        recordAudit(user, "PASSWORD_RESET_COMPLETED", user, "Password reset completed for " + user.getEmail());
+        return new PasswordResetResponse("Password has been reset successfully. You can now log in.");
+    }
+
+    @Override
+    @Transactional
+    public AdminSendPasswordResetResponse adminSendPasswordResetEmail(UserPrincipal actor, UUID id) {
+        User admin = currentUser.load(actor);
+        User target = find(id);
+        if (!target.isActive()) {
+            throw ApiException.badRequest("Cannot send a password reset email to an inactive account.");
+        }
+        String code = issueResetToken(target, true);
+        boolean sent = emailService != null && emailService.sendPasswordResetEmail(
+                target.getEmail(), target.getFullName(), code, passwordResetExpirationMinutes, true);
+        recordAudit(admin, "PASSWORD_RESET_EMAIL_SENT_BY_ADMIN", target,
+                "Admin sent password reset email to " + target.getEmail() + " (sent=" + sent + ")");
+        String msg = sent
+                ? "Password reset code sent to " + target.getEmail() + "."
+                : "Password reset code generated, but SMTP mail is not enabled/configured.";
+        return new AdminSendPasswordResetResponse(target.getPublicId(), target.getEmail(), sent, msg);
+    }
+
     // ---------- helpers ----------
 
     private User createUser(String fullName, String email, String rawPassword, Role role, Job job, String phone) {
@@ -262,6 +377,50 @@ public class UserService implements IUserService {
     private void recordAudit(User actor, String action, User target, String details) {
         if (auditLog != null) {
             auditLog.record(actor, action, "USER", target.getPublicId().toString(), details);
+        }
+    }
+
+    private String issueResetToken(User user, boolean requestedByAdmin) {
+        if (passwordResetTokens == null) {
+            throw ApiException.badRequest("Password reset is not available.");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        passwordResetTokens.invalidateActiveTokens(user.getId(), now);
+        String code = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+        PasswordResetToken token = new PasswordResetToken();
+        token.setUser(user);
+        token.setTokenHash(sha256Hex(code));
+        token.setExpiresAt(now.plusMinutes(passwordResetExpirationMinutes));
+        token.setRequestedByAdmin(requestedByAdmin);
+        passwordResetTokens.saveAndFlush(token);
+        return code;
+    }
+
+    private void dispatchPasswordResetEmailAfterCommit(User user, String code, boolean triggeredByAdmin) {
+        if (emailService == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    emailService.sendPasswordResetEmail(
+                            user.getEmail(), user.getFullName(), code, passwordResetExpirationMinutes, triggeredByAdmin);
+                }
+            });
+        } else {
+            emailService.sendPasswordResetEmail(
+                    user.getEmail(), user.getFullName(), code, passwordResetExpirationMinutes, triggeredByAdmin);
+        }
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm not available", ex);
         }
     }
 }

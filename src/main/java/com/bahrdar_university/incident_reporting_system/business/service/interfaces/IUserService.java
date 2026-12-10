@@ -21,4 +21,7 @@ public interface IUserService {
     UserDto me(UserPrincipal principal);
     UserDto updateProfile(UserPrincipal principal, ProfileUpdateRequest r);
     void changePassword(UserPrincipal principal, ChangePasswordRequest r);
+    PasswordResetResponse requestPasswordReset(ForgotPasswordRequest r);
+    PasswordResetResponse confirmPasswordReset(ResetPasswordWithCodeRequest r);
+    AdminSendPasswordResetResponse adminSendPasswordResetEmail(UserPrincipal actor, UUID id);
 }
