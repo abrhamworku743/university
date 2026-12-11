@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -123,6 +124,23 @@ public class SecurityConfig {
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                         .csrfTokenRequestHandler(spaRequestHandler()))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET,
+                                "/",
+                                "/index.html",
+                                "/login.html",
+                                "/register.html",
+                                "/forgot-password.html",
+                                "/profile.html",
+                                "/notifications.html",
+                                "/safety.html",
+                                "/favicon.svg",
+                                "/css/**",
+                                "/js/**",
+                                "/images/**",
+                                "/user/**",
+                                "/officer/**",
+                                "/admin/**"
+                        ).permitAll()
                         .requestMatchers(
                                 "/api/auth/csrf",
                                 "/api/auth/register",

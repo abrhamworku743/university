@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>My Profile · BiT UCSIRS</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    /* ── Profile hero banner slideshow ── */
+    .profile-banner {
+      position: relative;
+      height: 200px;
+      overflow: hidden;
+      border-radius: 0;
+    }
+    .profile-banner-slide {
+      position: absolute; inset: 0;
+      opacity: 0; transition: none;
+    }
+    .profile-banner-slide.active { opacity: 1; }
+    .profile-banner-slide img {
+      width: 100%; height: 100%;
+      object-fit: cover; display: block;
+      filter: brightness(.55);
+    }
+    .profile-banner::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: linear-gradient(to bottom, transparent 40%, rgba(6,10,19,.9) 100%);
+      z-index: 1;
+    }
+    .profile-banner-label {
+      position: absolute;
+      bottom: .7rem; right: 1rem;
+      z-index: 2;
+      font-size: .68rem;
+      color: rgba(255,255,255,.55);
+      background: rgba(0,0,0,.35);
+      border-radius: 5px;
+      padding: .15rem .5rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Campus photo slideshow banner -->
+  <div class="profile-banner" id="profile-banner">
+    <div class="profile-banner-slide active">
+      <img src="/images/campus/facilities/bit-campus-garden.png" alt="BiT Campus Garden">
+    </div>
+    <div class="profile-banner-slide">
+      <img src="/images/campus/facilities/bit-main-gate.png" alt="BiT Main Gate">
+    </div>
+    <div class="profile-banner-slide">
+      <img src="/images/campus/people/bit-students.png" alt="BiT Students">
+    </div>
+    <div class="profile-banner-slide">
+      <img src="/images/campus/facilities/bit-library.png" alt="BiT Library">
+    </div>
+    <div class="profile-banner-slide">
+      <img src="/images/campus/facilities/bit-poly-building.png" alt="Poly Building">
+    </div>
+    <div class="profile-banner-slide">
+      <img src="/images/campus/facilities/bit-gion-building.png" alt="Gion Building">
+    </div>
+    <div class="profile-banner-label" id="banner-label">BiT Campus Garden</div>
+  </div>
+
+  <main id="content"><div id="page"></div></main>
+
+  <script type="module" src="/js/pages/profile.js"></script>
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll('.profile-banner-slide'));
+      const label  = document.getElementById('banner-label');
+      const labels = ['BiT Campus Garden','BiT Main Gate','Students in Lab','BiT Library','Poly Building','Gion Building'];
+      let cur = 0;
+      setInterval(() => {
+        slides[cur].classList.remove('active');
+        cur = (cur + 1) % slides.length;
+        slides[cur].classList.add('active');
+        label.textContent = labels[cur];
+      }, 2500);
+    })();
+  </script>
+</body>
+</html>

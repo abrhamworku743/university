@@ -1,5 +1,5 @@
 package com.bahrdar_university.incident_reporting_system.business.service.impl;
-
+//ይህ የጃቫ (Java - Spring Boot) ኮድ የባህር ዳር ዩኒቨርሲቲ የአደጋ ወይም የክስተት ሪፖርት ማድረጊያ ሲስተም (incident_reporting_system) አካል ሲሆን፣ በሲስተሙ ውስጥ የሚደረጉ ማንኛውንም እንቅስቃሴዎች መዝግቦ ለመያዝ (Audit Logging) እና መልሶ ለመፈለግ የሚያገለግል AuditLogService የተባለ ክፍል (Class) ነው።
 import com.bahrdar_university.incident_reporting_system.business.dto.AuditLogDtos.AuditLogDto;
 import com.bahrdar_university.incident_reporting_system.business.dto.PageResponse;
 import com.bahrdar_university.incident_reporting_system.business.entity.AuditLog;

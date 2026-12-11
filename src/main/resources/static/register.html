@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Create Account · BiT (Bahir Dar University) UCSIRS</title>
+  <link rel="icon" type="image/jpeg" href="/images/bdu-logo.jpg">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+    .register-wrap {
+      width: min(480px, 100%);
+      animation: fadeUp .35s ease both;
+    }
+    .login-brand {
+      display: flex; align-items: center; gap: .75rem;
+      justify-content: center; margin-bottom: 1.6rem;
+      text-decoration: none; color: inherit;
+    }
+    .login-brand:hover { text-decoration: none; }
+    .login-brand .brand-mark {
+      width: 48px; height: 48px; border-radius: 50%;
+      background: #fff; padding: 2px;
+      border: 2px solid rgba(245,183,0,.78);
+      box-shadow: 0 6px 20px rgba(56,152,236,.35);
+      overflow: hidden; flex: 0 0 48px;
+    }
+    .login-brand .brand-mark img {
+      width: 100%; height: 100%; object-fit: cover;
+      border-radius: 50%; display: block;
+    }
+    .login-brand-text .name { font-weight: 750; font-size: 1.05rem; color: #fff; }
+    .login-brand-text .name .bdu-tag { color: var(--amber); }
+    .login-brand-text .sub  { font-size: .72rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+
+  <div class="register-wrap">
+
+    <!-- Brand -->
+    <a class="login-brand" href="/">
+      <div class="brand-mark">
+        <img src="/images/bdu-logo.jpg" alt="Bahir Dar University Logo">
+      </div>
+      <div class="login-brand-text">
+        <div class="name"><span class="bdu-tag">BiT</span> &middot; UCSIRS</div>
+        <div class="sub">Bahir Dar Institute of Technology &middot; Campus Safety</div>
+      </div>
+    </a>
+
+    <!-- Form card -->
+    <div class="card">
+      <h1 style="text-align:center;margin-bottom:.3rem;">Create account</h1>
+      <p class="muted center" style="margin-bottom:1rem;">Use your official BiT / BDU email address to report and track campus incidents.</p>
+
+      <div id="msg" aria-live="polite"></div>
+
+      <form id="register-form" class="stack mt-2" novalidate>
+
+        <div class="field">
+          <label for="fullName">Full name <span class="muted small">(optional)</span></label>
+          <input class="input" id="fullName" name="fullName" type="text"
+                 autocomplete="name" maxlength="100" placeholder="e.g. Abebe Kebede">
+          <span class="field-error" id="err-fullName"></span>
+        </div>
+
+        <div class="field">
+          <label for="email">Email address <span class="req">*</span></label>
+          <input class="input" id="email" name="email" type="email"
+                 autocomplete="username" maxlength="150" required placeholder="e.g. abebe@bdu.edu.et">
+          <span class="field-error" id="err-email"></span>
+        </div>
+
+        <div class="field">
+          <label for="job">I am a <span class="req">*</span></label>
+          <select class="input" id="job" name="job" required>
+            <option value="" disabled selected>Select your position…</option>
+            <option value="STUDENT">Student</option>
+            <option value="LECTURER">Lecturer</option>
+            <option value="OTHER">Other campus staff / member</option>
+          </select>
+          <span class="field-error" id="err-job"></span>
+        </div>
+
+        <div class="field">
+          <label for="phone">Phone number <span class="muted small">(optional)</span></label>
+          <input class="input" id="phone" name="phone" type="tel"
+                 autocomplete="tel" maxlength="30" placeholder="e.g. +251 911 000 000">
+          <span class="field-error" id="err-phone"></span>
+        </div>
+
+        <div class="field">
+          <label for="password">Password <span class="req">*</span></label>
+          <div class="pw-wrap">
+            <input class="input" id="password" name="password" type="password"
+                   autocomplete="new-password" required minlength="5" maxlength="72">
+            <button class="icon-btn pw-toggle" id="pw-toggle" type="button" aria-label="Show password"></button>
+          </div>
+          <span class="help">5-72 characters with at least one uppercase letter, one lowercase letter, and one digit.</span>
+          <span class="field-error" id="err-password"></span>
+        </div>
+
+        <div class="field">
+          <label for="confirmPassword">Confirm password <span class="req">*</span></label>
+          <div class="pw-wrap">
+            <input class="input" id="confirmPassword" name="confirmPassword" type="password"
+                   autocomplete="new-password" required minlength="5" maxlength="72">
+            <button class="icon-btn pw-toggle" type="button" aria-label="Show password"></button>
+          </div>
+          <span class="field-error" id="err-confirmPassword"></span>
+        </div>
+
+        <button class="btn btn-primary btn-block" type="submit">Create account</button>
+      </form>
+
+      <p class="mt-2 small muted center">
+        Already have an account? <a href="/login.html">Sign in</a>
+      </p>
+
+      <div class="alert alert-warn emergency" role="note">
+        <span><strong>Emergency?</strong> UCSIRS is not an emergency service. Contact campus security or the emergency services first.</span>
+      </div>
+    </div>
+
+  </div>
+
+  <script type="module" src="/js/pages/register.js"></script>
+</body>
+</html>
